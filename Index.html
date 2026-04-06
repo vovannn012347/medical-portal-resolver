@@ -1,0 +1,157 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+    <meta name="registry-user" content="vovannn012347">
+    <meta name="registry-repo" content="medical-portal-data">
+    <meta name="registry-path" content="data">
+    <title>Processor Portal Redirector</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #f4f7f6;
+            margin: 0;
+        }
+
+        .card {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 2s linear infinite;
+            margin: 10px auto;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .error {
+            color: #e74c3c;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div id="loader">
+            <h3>Connecting to Processor Portal...</h3>
+            <div class="spinner"></div>
+            <p>Please wait while we resolve the secure tunnel.</p>
+        </div>
+        <div id="error" class="error">
+            <h3>Connection Failed</h3>
+            <p id="error-msg">Invalid link or expired session.</p>
+        </div>
+    </div>
+
+    <script>
+
+        async function decrypt(base64Data, passkey) {
+            const raw = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+
+            // Extract parts
+            const nonce = raw.slice(0, 12);
+            const tag = raw.slice(12, 28);
+            const ciphertext = raw.slice(28);
+
+            // WebCrypto expects [data, tag] in one buffer for AES-GCM
+            const encryptedBuffer = new Uint8Array([...ciphertext, ...tag]);
+
+            // Derive 32-byte key via SHA-256
+            const keyBytes = new TextEncoder().encode(passkey);
+            const keyHash = await crypto.subtle.digest('SHA-256', keyBytes);
+            const key = await crypto.subtle.importKey('raw', keyHash, 'AES-GCM', false, ['decrypt']);
+
+            // Decrypt
+            const decrypted = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: nonce, tagLength: 128 },
+                key,
+                encryptedBuffer
+            );
+
+            return new TextDecoder().decode(decrypted);
+        }
+		
+		async function resolve() {
+			try {
+				// 1. Extract Config from Head Meta Tags
+				const getMeta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
+				
+				const mode = getMeta('registry-mode') || 'github';
+				const user = getMeta('registry-user');
+				const repo = getMeta('registry-repo');
+				const path = getMeta('registry-path') || 'data';
+
+				// 2. Parse Hash Fragment (#ID:CIPHER)
+				const hash = window.location.hash.substring(1);
+				const [id, cipher] = hash.split(':');
+
+				if (!id || !cipher) {
+					throw new Error("Invalid Link: Secure ID or Cipher Key is missing.");
+				}
+
+				// 3. Construct Discovery URL
+				let fetchUrl;
+				if (mode === 'local') {
+					// Local testing mode (works with python -m http.server)
+					fetchUrl = `${path}/${id}.json?t=${Date.now()}`;
+				} else {
+					// Production GitHub Pages mode
+					if (!user || !repo) throw new Error("Registry configuration (User/Repo) is missing.");
+					fetchUrl = `https://${user}.github.io/${repo}/${path}/${id}.json?t=${Date.now()}`;
+				}
+
+				// 4. Fetch the Encrypted Registry Entry
+				const response = await fetch(fetchUrl);
+				if (!response.ok) {
+					throw new Error(`Clinic not found: The registry file for [${id}] is missing or the server is down.`);
+				}
+
+				const data = await response.json();
+
+				// 5. Decrypt (Note: Native WebCrypto is async!)
+				// Ensure your decryptUrl function is defined as 'async function decryptUrl(...)'
+				const realUrl = await decryptUrl(data.url, cipher);
+
+				if (!realUrl || !realUrl.startsWith('http')) {
+					throw new Error("Decryption failed: The resulting tunnel URL is malformed or the key is wrong.");
+				}
+
+				// 6. Yeet the user to the tunnel
+				window.location.replace(realUrl);
+
+			} catch (err) {
+				// UI Error Handling
+				document.getElementById('loader').style.display = 'none';
+				const errDiv = document.getElementById('error');
+				errDiv.style.display = 'block';
+				document.getElementById('error-msg').innerText = err.message;
+				
+				console.error("Resolver Error:", err);
+			}
+        }
+
+        window.onload = resolve;
+    </script>
+</body>
+</html>
