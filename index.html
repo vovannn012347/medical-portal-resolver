@@ -5,6 +5,7 @@
     <meta name="registry-user" content="vovannn012347">
     <meta name="registry-repo" content="medical-portal-data">
     <meta name="registry-path" content="data">
+    <meta name="registry-mode" content="local">
     <title>Processor Portal Redirector</title>
     <style>
         body {
@@ -66,31 +67,41 @@
 
     <script>
 
-        async function decrypt(base64Data, passkey) {
-            const raw = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+		async function decrypt(base64Data, passkey) {
+			try {
+				// 1. Decode Base64 to Byte Array
+				const raw = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
 
-            // Extract parts
-            const nonce = raw.slice(0, 12);
-            const tag = raw.slice(12, 28);
-            const ciphertext = raw.slice(28);
+				// 2. Unpack the "Sandwich"
+				const nonce = raw.slice(0, 12);      // First 12 bytes
+				const tag = raw.slice(12, 28);        // Next 16 bytes
+				const ciphertext = raw.slice(28);     // Everything else
 
-            // WebCrypto expects [data, tag] in one buffer for AES-GCM
-            const encryptedBuffer = new Uint8Array([...ciphertext, ...tag]);
+				// 3. WebCrypto expectation: [ciphertext, tag] in one buffer
+				const encryptedBuffer = new Uint8Array([...ciphertext, ...tag]);
 
-            // Derive 32-byte key via SHA-256
-            const keyBytes = new TextEncoder().encode(passkey);
-            const keyHash = await crypto.subtle.digest('SHA-256', keyBytes);
-            const key = await crypto.subtle.importKey('raw', keyHash, 'AES-GCM', false, ['decrypt']);
+				// 4. Derive the 32-byte key via SHA-256
+				const keyBytes = new TextEncoder().encode(passkey);
+				const keyHash = await crypto.subtle.digest('SHA-256', keyBytes);
+				const key = await crypto.subtle.importKey('raw', keyHash, 'AES-GCM', false, ['decrypt']);
 
-            // Decrypt
-            const decrypted = await crypto.subtle.decrypt(
-                { name: "AES-GCM", iv: nonce, tagLength: 128 },
-                key,
-                encryptedBuffer
-            );
+				// 5. Perform the Decryption
+				const decrypted = await crypto.subtle.decrypt(
+					{ 
+						name: "AES-GCM", 
+						iv: nonce, 
+						tagLength: 128 // 128 bits = 16 bytes
+					},
+					key,
+					encryptedBuffer
+				);
 
-            return new TextDecoder().decode(decrypted);
-        }
+				return new TextDecoder().decode(decrypted);
+			} catch (e) {
+				console.error("Interoperability error:", e);
+				throw new Error("Decryption failed. Check your key or data integrity.");
+			}
+		}
 		
 		async function resolve() {
 			try {
@@ -130,8 +141,8 @@
 				const data = await response.json();
 
 				// 5. Decrypt (Note: Native WebCrypto is async!)
-				// Ensure your decryptUrl function is defined as 'async function decryptUrl(...)'
-				const realUrl = await decryptUrl(data.url, cipher);
+				// Ensure your decrypt function is defined as 'async function decrypt(...)'
+				const realUrl = await decrypt(data.url, cipher);
 
 				if (!realUrl || !realUrl.startsWith('http')) {
 					throw new Error("Decryption failed: The resulting tunnel URL is malformed or the key is wrong.");
