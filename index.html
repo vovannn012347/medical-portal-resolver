@@ -2,17 +2,12 @@
 <html lang="en">
 <head>
 	<meta charset="UTF-8">
-<<<<<<< Updated upstream
-    <meta name="registry-user" content="vovannn012347">
-    <meta name="registry-repo" content="medical-portal-data">
-    <meta name="registry-path" content="data">
-=======
 	<meta name="registry-mode" content="github">
 	<meta name="registry-user" content="vovannn012347">
 	<meta name="registry-repo" content="medical-portal-registry">
 	<meta name="registry-branch" content="main">
 	<meta name="registry-path" content="data">
->>>>>>> Stashed changes
+	
     <title>Processor Portal Redirector</title>
     <style>
         body {
@@ -139,14 +134,8 @@
 				}
 				const data = await response.json();
 
-<<<<<<< Updated upstream
-				// 5. Decrypt (Note: Native WebCrypto is async!)
-				// Ensure your decryptUrl function is defined as 'async function decryptUrl(...)'
-				const realUrl = await decryptUrl(data.url, cipher);
-=======
 				// decrypt (Note: Native WebCrypto is async!)
 				const realUrl = await decrypt(data.url, cipher);
->>>>>>> Stashed changes
 
 				if (!realUrl || !realUrl.startsWith('http')) {
 					throw new Error("Decryption failed: The resulting tunnel URL is malformed or the key is wrong.");
